@@ -33,6 +33,8 @@
   #colsbox { margin-top: 8px; display: none; }
   #colsbox .lbl { font-size: 12px; color: #667; margin-bottom: 3px; }
   #diag { margin-top: 14px; font-size: 12px; color: #667; }
+  button.link { margin: 4px 0 0; padding: 0; background: none; color: #2f7de1; font-size: 13px; font-weight: 600; text-decoration: underline; }
+  button.link[hidden] { display: none; }
 </style>
 </head>
 <body>
@@ -44,6 +46,7 @@
   <input type="file" id="file" accept=".docx" hidden>
 </div>
 <div id="tplname"></div>
+<button id="dltpl" class="link" hidden>⬇ Télécharger le modèle Word</button>
 <div id="shared" class="hint"></div>
 
 <label for="fname">Nom du fichier</label>
@@ -313,7 +316,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v8) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v9) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
@@ -326,6 +329,7 @@
   function refreshUI() {
     $("tplname").textContent = tplBuf ? "✔ Modèle : " + tplName : "";
     $("go").disabled = !tplBuf;
+    $("dltpl").hidden = !tplBuf;
     refreshVars();
   }
 
@@ -413,6 +417,12 @@
     readFile(f);
   });
   $("go").addEventListener("click", process);
+  $("dltpl").addEventListener("click", function () {
+    if (!tplBuf) return;
+    var n = tplName || "modele.docx";
+    if (!/\.docx$/i.test(n)) n += ".docx";
+    download(new Uint8Array(tplBuf), n, MIME);
+  });
   $("flat").addEventListener("change", function () {
     setOpt("flat", $("flat").checked);
     refreshVars();
