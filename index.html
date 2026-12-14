@@ -52,6 +52,8 @@
 
 <label class="chk"><input type="checkbox" id="all"> Générer un document pour toutes les lignes affichées (téléchargement en ZIP)</label>
 
+<label class="chk"><input type="checkbox" id="flat" checked> Remplacer les retours à la ligne des cellules par un espace (évite les grands espaces dans les paragraphes justifiés)</label>
+
 <button id="go" disabled>Process</button>
 <div id="status"></div>
 
@@ -118,6 +120,12 @@
   }
   function fmt(v) {
     if (v === null || v === undefined) return "";
+    if (typeof v === "string") {
+      v = v.trim();
+      var fl = document.getElementById("flat");
+      if (fl && fl.checked) v = v.replace(/\s*[\r\n]+\s*/g, " ");
+      return v;
+    }
     if (v instanceof Date) return fmtDate(v);
     if (Array.isArray(v)) return v.map(fmt).join(", ");
     if (typeof v === "object") {
@@ -161,6 +169,8 @@
       if (b) { tplBuf = b64ToBuf(b); tplName = localStorage.getItem(LS_NAME) || "modèle enregistré"; }
       var f = localStorage.getItem(LS_FN);
       if (f) $("fname").value = f;
+      var fl = localStorage.getItem("publipostage_flat_v1");
+      if (fl !== null) $("flat").checked = (fl === "1");
     } catch (e) {}
   }
   /* Gère {Colonne} et {Objet.Sous_colonne}, y compris dans les boucles */
@@ -276,7 +286,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v5) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v6) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
@@ -376,6 +386,10 @@
     readFile(f);
   });
   $("go").addEventListener("click", process);
+  $("flat").addEventListener("change", function () {
+    try { localStorage.setItem("publipostage_flat_v1", $("flat").checked ? "1" : "0"); } catch (e) {}
+    refreshVars();
+  });
   $("fname").addEventListener("change", function () { try { localStorage.setItem(LS_FN, $("fname").value); } catch (e) {} });
 
   loadSaved();
