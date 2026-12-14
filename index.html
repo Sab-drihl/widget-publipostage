@@ -71,7 +71,34 @@
   var MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
   var LS_TPL = "publipostage_tpl_v1", LS_NAME = "publipostage_tplname_v1", LS_FN = "publipostage_fname_v1";
   var tplBuf = null, tplName = "", rec = null, rows = [];
+  var fullById = {}, fullTimer = null, fullErr = "";
   var $ = function (id) { return document.getElementById(id); };
+
+  /* Lecture de la table complète (toutes les colonnes), indépendante du réglage « Colonnes visibles » */
+  function mergeRow(r) {
+    if (!r) return null;
+    var f = fullById[r.id], o = {}, k;
+    for (k in r) o[k] = r[k];
+    if (f) for (k in f) o[k] = f[k];
+    return o;
+  }
+  function curRec() { return mergeRow(rec); }
+  function loadFull() {
+    if (typeof grist === "undefined" || !grist.fetchSelectedTable) return Promise.resolve();
+    return grist.fetchSelectedTable({ format: "rows", includeColumns: "normal" }).then(function (rs) {
+      var m = {};
+      (rs || []).forEach(function (r) { m[r.id] = r; });
+      fullById = m; fullErr = "";
+      refreshVars(); refreshDiag();
+    }).catch(function (e) {
+      fullErr = (e && e.message) ? e.message : String(e);
+      refreshDiag();
+    });
+  }
+  function loadFullSoon() {
+    clearTimeout(fullTimer);
+    fullTimer = setTimeout(loadFull, 400);
+  }
 
   function setStatus(msg, cls) {
     var s = $("status");
@@ -186,7 +213,7 @@
     var text;
     try { text = makeDoc(tplBuf).getFullText(); }
     catch (e) { setStatus("Le modèle contient une erreur de balise :\n" + explain(e), "err"); return names; }
-    var seen = {}, re = /\{([^{}]+)\}/g, m, data = rec ? toData(rec) : null;
+    var seen = {}, re = /\{([^{}]+)\}/g, m, cr0 = curRec(), data = cr0 ? toData(cr0) : null;
     while ((m = re.exec(text))) {
       var raw = m[1].trim();
       if (!raw || /^[#\/^@]/.test(raw)) continue;
@@ -221,7 +248,8 @@
     var box = $("cols"), seen = {}, all = [];
     box.textContent = "";
     var add = function (n) { if (n && !seen[n]) { seen[n] = true; all.push(n); } };
-    if (rec) Object.keys(rec).forEach(function (k) { if (k !== "id" && !/^gristHelper_/.test(k)) add(k); });
+    var cr1 = curRec();
+    if (cr1) Object.keys(cr1).forEach(function (k) { if (k !== "id" && !/^gristHelper_/.test(k)) add(k); });
     (tplNames || []).forEach(add);
     all.forEach(function (n) {
       var c = document.createElement("span");
@@ -234,14 +262,18 @@
   function refreshVars() { renderChips(renderVars()); }
   function refreshDiag() {
     var n = rows.length, d = $("diag");
-    var cols = rec ? Object.keys(rec).filter(function (k) { return k !== "id"; }) : [];
+    var cr = curRec();
+    var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
-    d.textContent = "Données Grist (v3) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
-      (rec ? " · " + cols.length + " colonne(s) reçue(s)" + (cols.length ? " : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "") : "");
-    if (rec && !cols.length) {
+    d.style.whiteSpace = "pre-wrap";
+    d.textContent = "Données Grist (v4) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+      (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
+    if (fullErr) {
       d.style.color = "#7f1d1d";
-      d.textContent += "\n⚠ Aucune colonne reçue : dans le panneau du widget, section « Colonnes visibles », ajoutez toutes les colonnes de la table.";
-      d.style.whiteSpace = "pre-wrap";
+      d.textContent += "\n⚠ Lecture de la table complète impossible : " + fullErr;
+    } else if (cr && !cols.length) {
+      d.style.color = "#7f1d1d";
+      d.textContent += "\n⚠ Aucune colonne reçue. Vérifiez que l'accès « Lire la table » (ou complet) est accepté.";
     }
   }
   function refreshUI() {
@@ -291,12 +323,16 @@
   function process() {
     if (!tplBuf) { setStatus("Déposez d'abord un modèle .docx.", "err"); return; }
     try { localStorage.setItem(LS_FN, $("fname").value); } catch (e) {}
+    setStatus("Génération en cours…", "info");
+    loadFull().then(run, run);
+  }
+  function run() {
     try {
       if ($("all").checked) {
         if (!rows.length) { setStatus("Aucune ligne à traiter.", "err"); return; }
         var zip = new PizZip(), used = {};
         rows.forEach(function (r) {
-          var data = toData(r), name = fileNameFor(data);
+          var data = toData(mergeRow(r)), name = fileNameFor(data);
           if (used[name]) { name = name.replace(/\.docx$/i, "") + "_" + (r.id !== undefined ? r.id : used[name]) + ".docx"; }
           used[name] = (used[name] || 0) + 1;
           zip.file(name, render(data));
@@ -304,8 +340,9 @@
         download(zip.generate({ type: "blob", compression: "DEFLATE" }), "publipostage.zip", "application/zip");
         setStatus(rows.length + " document(s) généré(s) dans publipostage.zip.", "ok");
       } else {
-        if (!rec) { setStatus("Sélectionnez une ligne dans le tableau lié.", "err"); return; }
-        var d = toData(rec), fn = fileNameFor(d);
+        var cr = curRec();
+        if (!cr) { setStatus("Sélectionnez une ligne dans le tableau lié.", "err"); return; }
+        var d = toData(cr), fn = fileNameFor(d);
         download(render(d), fn, MIME);
         setStatus("Document généré : " + fn, "ok");
       }
@@ -337,8 +374,12 @@
   if (typeof grist !== "undefined") {
     grist.ready({ requiredAccess: "read table" });
     /* includeColumns "normal" : toutes les colonnes de la table, même celles non cochées dans « Colonnes visibles » */
-    grist.onRecord(function (r) { rec = r; refreshVars(); refreshDiag(); }, { includeColumns: "normal" });
-    grist.onRecords(function (rs) { rows = rs || []; refreshDiag(); }, { includeColumns: "normal" });
+    grist.onRecord(function (r) {
+      var first = !rec;
+      rec = r; refreshVars(); refreshDiag();
+      if (first || !fullById[r.id]) loadFullSoon();
+    }, { includeColumns: "normal" });
+    grist.onRecords(function (rs) { rows = rs || []; refreshDiag(); loadFullSoon(); }, { includeColumns: "normal" });
     setTimeout(function () {
       if (!rows.length && !rec) {
         $("diag").textContent = "Aucune donnée reçue de Grist. Dans le panneau du widget, vérifiez que l'accès « Lire la table » est accepté, que le widget est lié à la bonne table et qu'une ligne est sélectionnée.";
