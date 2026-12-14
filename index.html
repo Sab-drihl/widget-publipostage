@@ -74,6 +74,11 @@
   var LS_TPL = "publipostage_tpl_v1", LS_NAME = "publipostage_tplname_v1", LS_FN = "publipostage_fname_v1";
   var tplBuf = null, tplName = "", rec = null, rows = [];
   var fullById = {}, fullTimer = null, fullErr = "";
+  var instanceId = "";   /* identifiant propre à cette vue (stocké dans les options du widget) */
+  function key(base) { return base + (instanceId ? "__" + instanceId : ""); }
+  function setOpt(name, value) {
+    try { if (typeof grist !== "undefined" && grist.setOption) grist.setOption(name, value); } catch (e) {}
+  }
   var $ = function (id) { return document.getElementById(id); };
 
   /* Lecture de la table complète (toutes les colonnes), indépendante du réglage « Colonnes visibles » */
@@ -161,16 +166,16 @@
     return bytes.buffer;
   }
   function saveTpl() {
-    try { localStorage.setItem(LS_TPL, bufToB64(tplBuf)); localStorage.setItem(LS_NAME, tplName); } catch (e) {}
+    try { localStorage.setItem(key(LS_TPL), bufToB64(tplBuf)); localStorage.setItem(key(LS_NAME), tplName); } catch (e) {}
   }
   function loadSaved() {
     try {
-      var b = localStorage.getItem(LS_TPL);
-      if (b) { tplBuf = b64ToBuf(b); tplName = localStorage.getItem(LS_NAME) || "modèle enregistré"; }
-      var f = localStorage.getItem(LS_FN);
-      if (f) $("fname").value = f;
-      var fl = localStorage.getItem("publipostage_flat_v1");
-      if (fl !== null) $("flat").checked = (fl === "1");
+      var b = localStorage.getItem(key(LS_TPL)), nm = localStorage.getItem(key(LS_NAME));
+      if (!b && instanceId) {  /* reprise de l'ancien emplacement commun, une seule fois */
+        b = localStorage.getItem(LS_TPL); nm = localStorage.getItem(LS_NAME);
+      }
+      if (b) { tplBuf = b64ToBuf(b); tplName = nm || "modèle enregistré"; }
+      else { tplBuf = null; tplName = ""; }
     } catch (e) {}
   }
   /* Gère {Colonne} et {Objet.Sous_colonne}, y compris dans les boucles */
@@ -262,7 +267,7 @@
     var pos = s + tag.length;
     inp.focus();
     try { inp.setSelectionRange(pos, pos); } catch (x) {}
-    try { localStorage.setItem(LS_FN, inp.value); } catch (x) {}
+    setOpt("fname", inp.value);
   }
   function renderChips(tplNames) {
     var box = $("cols"), seen = {}, all = [];
@@ -286,7 +291,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v6) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v7) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
@@ -342,7 +347,7 @@
 
   function process() {
     if (!tplBuf) { setStatus("Déposez d'abord un modèle .docx.", "err"); return; }
-    try { localStorage.setItem(LS_FN, $("fname").value); } catch (e) {}
+    setOpt("fname", $("fname").value);
     setStatus("Génération en cours…", "info");
     loadFull().then(run, run);
   }
@@ -387,16 +392,30 @@
   });
   $("go").addEventListener("click", process);
   $("flat").addEventListener("change", function () {
-    try { localStorage.setItem("publipostage_flat_v1", $("flat").checked ? "1" : "0"); } catch (e) {}
+    setOpt("flat", $("flat").checked);
     refreshVars();
   });
-  $("fname").addEventListener("change", function () { try { localStorage.setItem(LS_FN, $("fname").value); } catch (e) {} });
+  $("fname").addEventListener("change", function () { setOpt("fname", $("fname").value); });
 
   loadSaved();
   refreshUI();
 
   if (typeof grist !== "undefined") {
     grist.ready({ requiredAccess: "read table" });
+    /* Options propres à cette vue : identifiant, nom de fichier, case « retours à la ligne » */
+    grist.onOptions(function (opts) {
+      opts = opts || {};
+      if (!opts.instanceId) {
+        var nid = "w" + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        setOpt("instanceId", nid);
+        if (!instanceId) { instanceId = nid; loadSaved(); refreshUI(); }
+        return;
+      }
+      if (opts.instanceId !== instanceId) { instanceId = opts.instanceId; loadSaved(); refreshUI(); }
+      if (typeof opts.fname === "string" && opts.fname) $("fname").value = opts.fname;
+      if (typeof opts.flat === "boolean") $("flat").checked = opts.flat;
+      refreshVars();
+    });
     /* includeColumns "normal" : toutes les colonnes de la table, même celles non cochées dans « Colonnes visibles » */
     grist.onRecord(function (r) {
       var first = !rec;
