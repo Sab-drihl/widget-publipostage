@@ -233,8 +233,16 @@
   }
   function refreshVars() { renderChips(renderVars()); }
   function refreshDiag() {
-    var n = rows.length;
-    $("diag").textContent = "Données Grist : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non");
+    var n = rows.length, d = $("diag");
+    var cols = rec ? Object.keys(rec).filter(function (k) { return k !== "id"; }) : [];
+    d.style.color = "#667";
+    d.textContent = "Données Grist (v3) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+      (rec ? " · " + cols.length + " colonne(s) reçue(s)" + (cols.length ? " : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "") : "");
+    if (rec && !cols.length) {
+      d.style.color = "#7f1d1d";
+      d.textContent += "\n⚠ Aucune colonne reçue : dans le panneau du widget, section « Colonnes visibles », ajoutez toutes les colonnes de la table.";
+      d.style.whiteSpace = "pre-wrap";
+    }
   }
   function refreshUI() {
     $("tplname").textContent = tplBuf ? "✔ Modèle : " + tplName : "";
