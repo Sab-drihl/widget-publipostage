@@ -44,6 +44,7 @@
   <input type="file" id="file" accept=".docx" hidden>
 </div>
 <div id="tplname"></div>
+<div id="shared" class="hint"></div>
 
 <label for="fname">Nom du fichier</label>
 <input type="text" id="fname" value="document" autocomplete="off">
@@ -77,8 +78,16 @@
   var instanceId = "";   /* identifiant propre à cette vue (stocké dans les options du widget) */
   function key(base) { return base + (instanceId ? "__" + instanceId : ""); }
   function setOpt(name, value) {
-    try { if (typeof grist !== "undefined" && grist.setOption) grist.setOption(name, value); } catch (e) {}
+    var p;
+    try {
+      if (typeof grist !== "undefined" && grist.setOption) p = Promise.resolve(grist.setOption(name, value));
+      else p = Promise.reject(new Error("API Grist indisponible"));
+    } catch (e) { p = Promise.reject(e); }
+    p.catch(function () {});   /* évite les erreurs non gérées ; les appelants qui s'en soucient utilisent la promesse */
+    return p;
   }
+  var lastTplOpt = "";
+  function setShared(msg) { var s = document.getElementById("shared"); if (s) s.textContent = msg || ""; }
   var $ = function (id) { return document.getElementById(id); };
 
   /* Lecture de la table complète (toutes les colonnes), indépendante du réglage « Colonnes visibles » */
@@ -166,7 +175,20 @@
     return bytes.buffer;
   }
   function saveTpl() {
-    try { localStorage.setItem(key(LS_TPL), bufToB64(tplBuf)); localStorage.setItem(key(LS_NAME), tplName); } catch (e) {}
+    var b64 = bufToB64(tplBuf);
+    try { localStorage.setItem(key(LS_TPL), b64); localStorage.setItem(key(LS_NAME), tplName); } catch (e) {}
+    /* Partage avec tous les utilisateurs du document, via les options de la vue */
+    if (b64.length > 1500000) {
+      setShared("⚠ Modèle trop volumineux pour être partagé (plus d'environ 1,1 Mo) : il reste sur cet ordinateur.");
+      return;
+    }
+    lastTplOpt = b64;
+    setShared("Enregistrement du modèle dans le document…");
+    Promise.all([setOpt("tpl", b64), setOpt("tplname", tplName)]).then(function () {
+      setShared("✔ Modèle enregistré dans le document : tous les utilisateurs le retrouveront.");
+    }).catch(function () {
+      setShared("⚠ Modèle non partagé (droits de modification insuffisants sur le document ?) : il reste sur cet ordinateur.");
+    });
   }
   function loadSaved() {
     try {
@@ -291,7 +313,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v7) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v8) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
@@ -412,6 +434,16 @@
         return;
       }
       if (opts.instanceId !== instanceId) { instanceId = opts.instanceId; loadSaved(); refreshUI(); }
+      /* Modèle partagé enregistré dans le document : prioritaire sur la copie locale */
+      if (typeof opts.tpl === "string" && opts.tpl && opts.tpl !== lastTplOpt) {
+        try {
+          tplBuf = b64ToBuf(opts.tpl);
+          tplName = opts.tplname || "modèle partagé";
+          lastTplOpt = opts.tpl;
+          setShared("✔ Modèle partagé, enregistré dans le document.");
+          refreshUI();
+        } catch (e) {}
+      }
       if (typeof opts.fname === "string" && opts.fname) $("fname").value = opts.fname;
       if (typeof opts.flat === "boolean") $("flat").checked = opts.flat;
       refreshVars();
