@@ -57,8 +57,8 @@
 
 <div id="diag">Données Grist : en attente…</div>
 
-<details id="det">
-  <summary>Variables détectées dans le modèle</summary>
+<details id="det" open>
+  <summary>Variables du modèle et valeur pour la ligne sélectionnée</summary>
   <div id="vars">Aucun modèle chargé.</div>
 </details>
 
@@ -223,9 +223,19 @@
       var span = document.createElement("span");
       span.className = data ? "tag" : "tag na";
       span.textContent = "{" + raw + "}";
-      if (data && getPath(data, raw) === undefined) {
-        span.className = "tag miss";
-        span.title = "Aucune colonne de ce nom dans la ligne sélectionnée";
+      if (data) {
+        var val = getPath(data, raw);
+        if (val === undefined) {
+          span.className = "tag miss";
+          span.textContent += " → colonne introuvable";
+          span.title = "Aucune colonne de ce nom dans la ligne sélectionnée";
+        } else {
+          var sv = (typeof val === "object") ? "(objet)" : String(val);
+          if (!sv.trim()) sv = "(vide)";
+          if (sv.length > 40) sv = sv.slice(0, 40) + "…";
+          span.textContent += " → " + sv;
+          if (sv === "(vide)") span.className = "tag na";
+        }
       }
       box.appendChild(span);
     }
@@ -266,7 +276,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v4) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v5) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
