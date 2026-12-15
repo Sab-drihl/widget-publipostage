@@ -154,7 +154,16 @@
   }
   function toData(r) {
     var d = {};
-    Object.keys(r || {}).forEach(function (k) { d[k] = fmt(r[k]); });
+    Object.keys(r || {}).forEach(function (k) {
+      var v = r[k];
+      if (typeof v === "boolean") {
+        if (/^Est_/.test(k)) d[k] = v;                       /* indicateurs de condition : restent booléens */
+        else if (/^coche__/i.test(k)) d[k] = v ? "☒" : "☐";  /* colonnes Oui/Non « coche__… » : case à cocher */
+        else d[k] = v ? "Oui" : "";                          /* autre colonne Oui/Non : « Oui » ou vide */
+      } else {
+        d[k] = fmt(v);
+      }
+    });
     return d;
   }
   function getPath(obj, path) {
@@ -316,7 +325,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v9) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v11) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
