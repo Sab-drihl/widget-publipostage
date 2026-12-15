@@ -155,6 +155,15 @@
   function toData(r) {
     var d = {};
     Object.keys(r || {}).forEach(function (k) { d[k] = fmt(r[k]); });
+    /* Indicateurs automatiques Est_CADA / Est_CPH / Est_CHRS, calculés depuis la colonne « type ESMS »
+       (utilisés par les balises conditionnelles {#Est_CADA}…{/Est_CADA} du modèle).
+       Une colonne portant déjà ce nom dans la table est prioritaire. */
+    var tk = Object.keys(d).filter(function (k) { return /type_esms$/i.test(k); })[0];
+    var tv = tk ? String(d[tk] || "") : "";
+    ["CADA", "CPH", "CHRS"].forEach(function (t) {
+      if (("Est_" + t) in d) return;
+      d["Est_" + t] = new RegExp("(^|[^A-Za-z0-9])" + t + "([^A-Za-z0-9]|$)", "i").test(tv);
+    });
     return d;
   }
   function getPath(obj, path) {
@@ -316,7 +325,7 @@
     var cols = cr ? Object.keys(cr).filter(function (k) { return k !== "id" && !/^gristHelper_/.test(k); }) : [];
     d.style.color = "#667";
     d.style.whiteSpace = "pre-wrap";
-    d.textContent = "Données Grist (v9) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
+    d.textContent = "Données Grist (v10) : " + n + " ligne(s) reçue(s) · ligne sélectionnée : " + (rec ? "oui (n°" + rec.id + ")" : "non") +
       (cr ? " · " + cols.length + " colonne(s) : " + cols.slice(0, 8).join(", ") + (cols.length > 8 ? "…" : "") : "");
     if (fullErr) {
       d.style.color = "#7f1d1d";
